@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+*.pyc
+*.onnx
+.env
+config.local.json
+samples/

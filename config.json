@@ -1,0 +1,17 @@
+{
+  "camera": "pi",
+  "usb_index": 0,
+  "presence_pin": 17,
+  "min_confidence": 0.85,
+  "min_margin": 0.20,
+  "stable_frames": 3,
+  "clear_seconds": 0.5,
+  "observe_seconds": 3.0,
+  "open_seconds": 4.0,
+  "close_seconds": 0.8,
+  "lids": {
+    "metal": {"pin": 18, "closed": -0.3, "open": 0.3},
+    "plastic": {"pin": 23, "closed": -0.3, "open": 0.3},
+    "glass": {"pin": 24, "closed": -0.3, "open": 0.3}
+  }
+}
