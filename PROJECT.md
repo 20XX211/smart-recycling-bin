@@ -1,60 +1,60 @@
-# 智能回收箱项目分析
+# Smart Recycling Bin Project Guide
 
-## 目标与范围
+## Goal and scope
 
-做一台课堂可展示的三分类原型。用户把一件物品放到固定识别台，相机在树莓派上完成材料识别，程序只打开一个对应箱盖，用户手动将物品移入该格。选择独立箱盖可以让物料通道和舵机控制分别调试。三格先演示干净的塑料瓶、金属罐和玻璃容器。正式投放应按所在地区回收规则调整分类。
+Build a three-compartment prototype for a classroom demonstration. The user places one item on a fixed tray. The Raspberry Pi classifies the material and opens the matching lid for the user to deposit the item. Independent lids let the team test the mechanical linkages and servo controls separately. Start with clean plastic bottles, metal cans, and intact glass containers. Follow local recycling rules when deciding what to accept.
 
-## 系统流程
+## How it works
 
 ```mermaid
 flowchart LR
-    A[光束检测识别台物品] --> B[相机拍摄]
-    B --> C[MobileNetV3 ONNX 推理]
-    C --> D{连续三帧一致且通过阈值}
-    D -->|金属、塑料或玻璃| E[开对应箱盖并定时关闭]
-    D -->|识别超时或物品移开| F[关闭状态并提示拒绝]
-    E --> G[等待识别台持续清空]
+    A[Beam detects an item on the tray] --> B[Camera captures a frame]
+    B --> C[MobileNetV3 ONNX inference]
+    C --> D{Three consecutive frames agree and pass the thresholds}
+    D -->|Metal, plastic, or glass| E[Open the matching lid and close it after a delay]
+    D -->|Timeout or item removed| F[Keep lids closed and log rejection]
+    E --> G[Wait for the tray to stay clear]
     F --> G
     G --> A
 ```
 
-默认置信度门槛为 0.85，第一和第二名分差至少 0.20，连续三帧达标。任一不达标帧或类别变化会打断连续计数。开机先等待识别台清空，单次遮挡只尝试一次识别，移走物品并保持 0.5 秒后重新布防。模型和相机先初始化，硬件模式才初始化舵机。推理端仅保留当前数据用于计算，运行日志记录动作与错误。
+By default, the classifier must score at least 0.85, with a gap of at least 0.20 between the top two scores. Three consecutive frames must meet both thresholds and agree on the material. A frame below either threshold or a change in label resets the count. At startup the system waits for an empty tray. Each interruption of the beam triggers one recognition attempt. The system becomes ready again after the tray stays clear for 0.5 seconds. The model and camera initialize before the servos, which initialize only in actuation mode. Inference processes each frame in memory, and the runtime logs lid actions and errors.
 
-## 硬件与接线
+## Hardware and wiring
 
-| 部件 | 数量与用途 |
+| Part | Quantity and purpose |
 | --- | --- |
-| Raspberry Pi 4 或 5、电源、microSD | 一套，运行识别和控制 |
-| CSI 相机或 USB 摄像头 | 一个，垂直固定在识别台上方 |
-| 3.3 V 兼容开漏、遮挡时拉低的红外对射传感器 | 一套，检测物品 |
-| 标准位置舵机、轻质翻盖 | 各三个，分别驱动三个格 |
-| 匹配舵机规格的独立稳压电源 | 一套，按舵机数据表和负载选型 |
-| 哑光识别台、补光、支架、线材 | 一套，稳定拍摄条件和保护布线 |
+| Raspberry Pi 4 or 5, power supply, and microSD card | One set for classification and control |
+| CSI camera or USB webcam | One, mounted directly above the tray |
+| Infrared break-beam sensor with a 3.3 V-compatible open-drain output that goes low when interrupted | One set for detecting an item |
+| Positional servos and lightweight lids | Three of each, one per compartment |
+| Separate regulated servo supply | One, sized for the selected servos and expected load |
+| Matte tray, lighting, mounts, and wiring | One set for consistent images and protected wiring |
 
-| 接线 | BCM GPIO | 排针物理脚 |
+| Connection | BCM GPIO | Physical header pin |
 | --- | --- | --- |
-| 传感器开漏输出，遮挡时应读低电平 | 17 | 11 |
-| 金属舵机信号 | 18 | 12 |
-| 塑料舵机信号 | 23 | 16 |
-| 玻璃舵机信号 | 24 | 18 |
-| 树莓派信号地，连接舵机供电负极及传感器地 | GND | 6 |
+| Sensor output, low when the beam is interrupted | 17 | 11 |
+| Metal lid servo signal | 18 | 12 |
+| Plastic lid servo signal | 23 | 16 |
+| Glass lid servo signal | 24 | 18 |
+| Common ground for the Pi, servo supply, and sensor | GND | 6 |
 
-确认传感器的数据表、供电电压和输出极性。GPIO 输入限于 3.3 V 逻辑，5 V 输出需要适配。按舵机规格从独立电源供电，确认舵机可接受 3.3 V PWM。接线前断电，避免将舵机电源正极接至树莓派信号引脚。默认脉冲范围由 GPIO Zero Servo 提供，选用与其相容的舵机。[树莓派 GPIO 资料](https://pip-assets.raspberrypi.com/categories/685-app-notes-guides-whitepapers/documents/RP-006553-WP-2-A%20history%20of%20GPIO%20usage%20on%20Raspberry%20Pi%20devices%2C%20and%20current%20best%20practices.pdf) · [GPIO Zero Servo API](https://gpiozero.readthedocs.io/en/stable/api_output.html#servo) · [Picamera2 手册](https://datasheets.raspberrypi.com/camera/picamera2-manual.pdf)
+Check the sensor datasheet for its supply voltage and output polarity. Raspberry Pi GPIO inputs use 3.3 V logic. Use a suitable level shifter for a 5 V output. Power the servos from a separate supply rated for their load and confirm that they accept 3.3 V PWM and the default GPIO Zero servo pulse range. Disconnect power before wiring, and keep the servo supply's positive lead away from the Pi's GPIO pins. Confirm the pinout for your carrier board if you use a Compute Module. [Raspberry Pi GPIO guide](https://pip-assets.raspberrypi.com/categories/685-app-notes-guides-whitepapers/documents/RP-006553-WP-2-A%20history%20of%20GPIO%20usage%20on%20Raspberry%20Pi%20devices%2C%20and%20current%20best%20practices.pdf) · [GPIO Zero Servo API](https://gpiozero.readthedocs.io/en/stable/api_output.html#servo) · [Picamera2 manual](https://datasheets.raspberrypi.com/camera/picamera2-manual.pdf)
 
-先拆下舵臂或断开机械连杆，确认运动方向和行程后逐个安装。默认的 `open` 与 `closed` 为相对 PWM 位置，按机械行程调整，避免舵机顶住限位。启用舵机时，启动会逐个发出关盖指令。使用轻质盖、遮住夹点和舵臂，保留可立即切断舵机电源的开关。识别台传感器只检测识别台，盒口防夹和断电后的复位由机械结构处理。课堂演示须有人看管。
+Disconnect the servo horns or mechanical linkages before checking travel and direction. Set the relative PWM positions `open` and `closed` for each lid so the servo stays within the mechanical limits. Actuation mode sends close commands to the lids in sequence at startup. Use lightweight lids, cover pinch points and servo arms, and keep a switch within reach to cut servo power. The sensor monitors the tray. Use the mechanical design to address pinching at the lid and behavior after power loss. Supervise classroom demonstrations.
 
-## 验收与数据记录
+## Acceptance tests and data collection
 
-1. 运行自动化测试和模拟。三种材料各开一次，低分和有机物触发拒绝。
-2. 连接相机与传感器，以 `live` 试运行。遮挡前保持清空，持续遮挡只出现一次识别结果，移开物品后重新布防。
-3. 在光照和识别台固定后，用每类至少 20 件不同实物测试，并额外测试纸板、空台和混合物品。记录真实类别、预测、是否开盖、开了哪格和起始到开盖的时间。玻璃仅使用完好的容器。
-4. 记录正确开盖率（正确开盖数 / 可回收试验数）、误开率（错误开盖数 / 全部试验数）、拒绝率及开盖延迟中位数。可将正确开盖率 ≥90%、误开率 ≤5%、中位延迟 ≤3 秒设为课堂验收目标，待实测填写。
-5. 启用 `--actuate` 后实际观察三格的行程、关闭、重复投放与 Ctrl+C。正常退出会尝试闭合动作中的盖子，断电或机械卡住需单独验收。
+1. Run the automated tests and terminal demo. Expect one opening per supported material and rejections for the unclear and organic samples.
+2. Connect the camera and sensor and run `live`. Start with a clear tray, confirm that a blocked beam triggers one attempt, and remove the item to confirm the system becomes ready again.
+3. With fixed lighting and camera placement, test at least 20 distinct items per material, plus cardboard, an empty tray, and mixed items. Use intact glass containers. Record the actual material, prediction, lid opened if any, and elapsed time before opening.
+4. Report correct openings divided by recyclable trials, incorrect openings divided by all trials, the rejection rate, and the median opening delay. Suggested classroom targets are at least 90% correct openings, at most 5% incorrect openings, and a median delay of at most three seconds. Fill in results after running the hardware tests.
+5. Enable `--actuate` and check lid travel, closing, repeated deposits, and Ctrl+C. Normal shutdown attempts to close a moving lid. Test power loss and mechanical jams separately.
 
-### 软件验证记录
+### Software verification
 
-在 Windows 上运行了 5 项自动化测试和模拟演示。使用默认阈值对 TrashNet 中每类编号 1–5 的照片进行推理，15 张中 14 张达到正确类别的阈值，1 张玻璃照片因置信度为 0.822 被拒绝。这是小样本静态照片检查，树莓派相机、连续帧、接线及箱盖实测按上述验收步骤完成。[TrashNet 数据集](https://github.com/garythung/trashnet)
+Five automated tests and the simulation ran on Windows. In a check using TrashNet photos numbered 1–5 for each of the three materials, 14 of 15 images passed the default thresholds with the correct class. One glass image was rejected at 0.822 confidence. This small static-image check leaves Raspberry Pi camera capture, frame consistency, wiring, and physical lid operation for the acceptance tests above. [TrashNet dataset](https://github.com/garythung/trashnet)
 
-## 分工与改进
+## Team responsibilities and next iteration
 
-视觉组固定相机和背景，采集本地样本并检查误分类。硬件组制作三格和支架、校准舵机及传感器。集成组负责部署、统计和课堂演示。若现场误判较多，先检查光照和取景范围，再用固定相机采集真实样本并训练包含“其他”类的模型。按实物划分训练、验证和测试集，避免同一物品的相邻帧出现在不同数据集。
+The vision team mounts the camera, prepares the background, collects local samples, and investigates misclassifications. The hardware team builds the compartments and mounts and calibrates the servos and sensor. The integration team handles deployment, measurements, and the classroom demo. If field errors are frequent, check lighting and framing, then collect images with the installed camera and train a model with an additional class for unsupported items. Split training, validation, and test data by physical item so nearby frames of the same item stay in one split.

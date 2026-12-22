@@ -48,7 +48,7 @@ def handler(config, model_path):
             if self.path.startswith("/demo/"):
                 sample = SAMPLES.get(self.path.removeprefix("/demo/"))
                 if sample is None:
-                    self.send_json(404, error="未知样本")
+                    self.send_json(404, error="Unknown sample.")
                     return
                 decision = Decision(config)
                 for _ in range(config["stable_frames"]):
@@ -56,14 +56,14 @@ def handler(config, model_path):
                 self.result(sample, lid)
                 return
             if self.path != "/predict":
-                self.send_json(404, error="页面不存在")
+                self.send_json(404, error="Page not found.")
                 return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 size = 0
             if not 0 < size <= MAX_IMAGE_BYTES:
-                self.send_json(400, error="请选择一张小于 8 MB 的照片")
+                self.send_json(400, error="Choose a photo no larger than 8 MB.")
                 return
 
             try:
@@ -77,10 +77,10 @@ def handler(config, model_path):
                     image = ImageOps.exif_transpose(source).convert("RGB")
                 bgr = np.array(image)[:, :, ::-1].copy()
             except ImportError:
-                self.send_json(503, error="请先安装树莓派识别依赖")
+                self.send_json(503, error="Install the image classification dependencies first.")
                 return
             except (OSError, ValueError, Image.DecompressionBombError):
-                self.send_json(400, error="无法读取照片，请选择 JPG 或 PNG")
+                self.send_json(400, error="Could not read the photo. Choose a JPG or PNG file.")
                 return
 
             try:
@@ -90,7 +90,7 @@ def handler(config, model_path):
                     prediction = classifier.predict(bgr)
             except Exception as error:
                 self.log_error("Photo inference failed: %s", error)
-                self.send_json(503, error="识别不可用，请检查依赖和模型文件")
+                self.send_json(503, error="Classification is unavailable. Check the dependencies and model file.")
                 return
             self.result(prediction, None)
 

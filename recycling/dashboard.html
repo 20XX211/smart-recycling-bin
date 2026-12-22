@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>智能回收箱</title>
+<title>Smart Recycling Bin</title>
 <style>
 :root{color-scheme:light;font:16px system-ui,sans-serif;color:#17372e;background:#f4f4eb}
 *{box-sizing:border-box}body{margin:0}main{width:min(920px,92%);margin:7vh auto}
@@ -18,26 +18,28 @@ input{max-width:100%;margin-bottom:12px}#result{background:#163e32;color:#fff;bo
 @media(max-width:620px){.controls{grid-template-columns:1fr}.bin{padding:14px 6px}}
 </style></head>
 <body><main>
-<header><h1>智能回收箱</h1><p>选择样本模拟开盖，或上传单件物品照片进行识别。</p></header>
-<div class="bins" aria-label="模拟箱盖">
-<div class="bin" data-lid="plastic"><span class="icon">♳</span><strong>塑料</strong><small>关闭</small></div>
-<div class="bin" data-lid="metal"><span class="icon">▤</span><strong>金属</strong><small>关闭</small></div>
-<div class="bin" data-lid="glass"><span class="icon">◇</span><strong>玻璃</strong><small>关闭</small></div>
+<header><h1>Smart Recycling Bin</h1><p>Simulate a lid opening or classify a photo of one item.</p></header>
+<div class="bins" aria-label="Simulated lids">
+<div class="bin" data-lid="plastic"><span class="icon">♳</span><strong>Plastic</strong><small>Closed</small></div>
+<div class="bin" data-lid="metal"><span class="icon">▤</span><strong>Metal</strong><small>Closed</small></div>
+<div class="bin" data-lid="glass"><span class="icon">◇</span><strong>Glass</strong><small>Closed</small></div>
 </div>
 <div class="controls">
-<section class="panel"><h2>模拟投放</h2><div class="actions">
-<button data-sample="plastic">塑料瓶</button><button data-sample="metal">金属罐</button>
-<button data-sample="glass">玻璃瓶</button><button data-sample="other">有机物</button>
-<button data-sample="uncertain">模糊样本</button>
+<section class="panel"><h2>Sorting simulation</h2><div class="actions">
+<button data-sample="plastic">Plastic bottle</button><button data-sample="metal">Metal can</button>
+<button data-sample="glass">Glass bottle</button><button data-sample="other">Organic waste</button>
+<button data-sample="uncertain">Unclear sample</button>
 </div></section>
-<section class="panel"><h2><label for="photo">照片识别</label></h2><form>
-<input id="photo" type="file" accept="image/jpeg,image/png" required>
-<button type="submit">识别照片</button>
+<section class="panel"><h2><label for="photo">Photo classification</label></h2><form>
+<input id="photo" type="file" accept="image/jpeg,image/png" hidden>
+<button id="choose-photo" type="button">Choose photo</button>
+<p id="filename" aria-live="polite">No photo selected</p>
+<button type="submit">Classify photo</button>
 </form></section></div>
-<p id="result" role="status">等待样本</p>
+<p id="result" role="status">Waiting for a sample</p>
 </main>
 <script>
-const names = {plastic:'塑料', metal:'金属', glass:'玻璃', biodegradable:'有机物'};
+const names = {plastic:'Plastic', metal:'Metal', glass:'Glass', biodegradable:'Organic waste'};
 const result = document.querySelector('#result');
 const buttons = [...document.querySelectorAll('button')];
 let closeTimer;
@@ -45,34 +47,34 @@ function closeLids() {
   clearTimeout(closeTimer);
   for (const bin of document.querySelectorAll('[data-lid]')) {
     bin.dataset.open = 'false';
-    bin.querySelector('small').textContent = '关闭';
+    bin.querySelector('small').textContent = 'Closed';
   }
 }
 async function run(path, photo) {
   closeLids();
   buttons.forEach(button => button.disabled = true);
-  result.textContent = photo ? '正在识别…' : '正在模拟…';
+  result.textContent = photo ? 'Classifying…' : 'Running simulation…';
   try {
     const response = await fetch(path, {method:'POST', body:photo});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || '请求失败');
-    const description = names[data.label] + ' · 置信度 ' + (data.confidence * 100).toFixed(1) + '%';
+    if (!response.ok) throw new Error(data.error || 'Request failed');
+    const description = names[data.label] + ' · Confidence ' + (data.confidence * 100).toFixed(1) + '%';
     if (photo) {
-      result.textContent = '照片识别 · ' + description;
+      result.textContent = 'Photo classification · ' + description;
     } else if (data.lid) {
       const bin = document.querySelector('[data-lid="' + data.lid + '"]');
       bin.dataset.open = 'true';
-      bin.querySelector('small').textContent = '开启';
-      result.textContent = '模拟开盖 · ' + description;
+      bin.querySelector('small').textContent = 'Open';
+      result.textContent = 'Simulated lid opened · ' + description;
       closeTimer = setTimeout(() => {
         closeLids();
-        result.textContent = '模拟关盖 · ' + description;
+        result.textContent = 'Simulated lid closed · ' + description;
       }, 1800);
     } else {
-      result.textContent = '模拟拒绝 · ' + description;
+      result.textContent = 'Sample rejected · ' + description;
     }
   } catch (error) {
-    result.textContent = error.message || '请求失败';
+    result.textContent = error.message || 'Request failed';
   } finally {
     buttons.forEach(button => button.disabled = false);
   }
@@ -80,9 +82,15 @@ async function run(path, photo) {
 for (const button of document.querySelectorAll('[data-sample]')) {
   button.addEventListener('click', () => run('/demo/' + button.dataset.sample));
 }
+const photoInput = document.querySelector('#photo');
+document.querySelector('#choose-photo').addEventListener('click', () => photoInput.click());
+photoInput.addEventListener('change', () => {
+  document.querySelector('#filename').textContent = photoInput.files[0]?.name || 'No photo selected';
+});
 document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
-  const photo = document.querySelector('#photo').files[0];
+  const photo = photoInput.files[0];
   if (photo) run('/predict', photo);
+  else result.textContent = 'Choose a photo first.';
 });
 </script></body></html>

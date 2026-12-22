@@ -1,33 +1,33 @@
-# Smart Recycling Bin | 智能回收箱
+# Smart Recycling Bin
 
-把一件物品放到识别台。红外光束检测到物品后，树莓派用相机采集图像并在本地运行分类模型。识别为塑料、金属或玻璃时，系统打开对应箱盖，用户投入物品，箱盖定时复位。低置信度、结果不稳定或模型判为有机物时，箱盖保持关闭。
+Place one item on the tray. When the infrared beam detects it, the Raspberry Pi captures an image and classifies it locally. A confident, stable prediction for plastic, metal, or glass opens the matching lid. The user deposits the item, and the lid closes automatically. Uncertain, unstable, or biodegradable predictions leave the lids closed.
 
-[项目分析、接线与验收计划](PROJECT.md)
+[Project overview, wiring, and acceptance tests](PROJECT.md)
 
-## 浏览器演示
+## Browser demo
 
-在项目根目录运行 `python3 -m recycling.web`，然后打开 `http://127.0.0.1:8080/`。模拟投放无需安装依赖。照片识别需使用已安装推理依赖的 Python 环境，并先下载模型。网页只演示模拟盖子和单张照片分类。
+From the project root, run `python3 -m recycling.web` and open `http://127.0.0.1:8080/`. The sorting simulation runs with the Python standard library. Photo classification requires the inference dependencies and model described below. Lid movements on this page are simulated.
 
-在树莓派上运行网页时，可以在 Windows 的另一个终端通过 SSH 转发访问。把用户名和地址替换成实际登录树莓派时用的值。
+If the web app is running on the Raspberry Pi, open a second terminal on Windows and forward the port over SSH. Replace the example username and hostname with the ones you use to log in.
 
 ```powershell
 ssh -N -L 8080:127.0.0.1:8080 tanxi@ssw3308.local
 ```
 
-保持两个终端打开，在 Windows 浏览器访问 `http://127.0.0.1:8080/`。
+Keep both terminals open and visit `http://127.0.0.1:8080/` in your Windows browser.
 
-## 电脑模拟
+## Terminal demo
 
-在项目根目录运行。模拟使用固定预测结果，能验证三个箱盖的逻辑和拒绝流程。
+Run these commands from the project root. The demo uses fixed predictions to exercise the three lids and the rejection logic.
 
 ```sh
 python -m recycling demo
 python -m unittest discover -s tests -v
 ```
 
-## 用照片运行真实推理
+## Classify a photo
 
-使用有依赖包可用的 64 位 Python 3.11–3.13。任选一张清晰的单件物品照片，把命令中的路径改为实际文件位置。
+Use 64-bit Python 3.11–3.13 with wheels available for your platform. Replace `bottle.jpg` with a clear photo of one item.
 
 ```sh
 python -m pip install -r requirements-desktop.txt
@@ -35,11 +35,11 @@ python download_model.py
 python -m recycling predict bottle.jpg
 ```
 
-程序输出预测类别、置信度及前两类的分数差。下载脚本校验权重的 SHA-256，模型准备完成后可离线运行。
+The command prints the predicted class, confidence, and the difference between the top two scores. The download script checks the model's SHA-256 checksum. Inference runs offline once the model is in place.
 
-## 树莓派部署
+## Raspberry Pi setup
 
-目标平台为树莓派 4 或 5、64 位 Raspberry Pi OS、CSI 相机或 USB 摄像头。CSI 相机可先用 `rpicam-hello -t 3000` 确认画面。按项目文档接线并复制配置校准。
+Use a Raspberry Pi 4 or 5 with 64-bit Raspberry Pi OS and a CSI or USB camera. For a CSI camera, use `rpicam-hello --list-cameras` to confirm that the Pi detects it. Wire the hardware and calibrate the lid positions as described in the project guide.
 
 ```sh
 sudo apt update
@@ -52,12 +52,12 @@ cp config.json config.local.json
 python -m recycling --config config.local.json live
 ```
 
-`live` 使用真实相机与传感器，箱盖动作先输出到日志。USB 摄像头需把 `camera` 改为 `usb`，按设备调整 `usb_index`。完成位置校准和现场验收后启用舵机。
+The `live` command uses the camera and sensor and logs simulated lid movements. For a USB camera, set `camera` to `usb` and adjust `usb_index` for your device. Enable servo motion after calibrating the positions and completing the dry run.
 
 ```sh
 python -m recycling --config config.local.json live --actuate
 ```
 
-## 模型来源
+## Model provenance
 
-使用 Divyansh Shukla 发布的 MobileNetV3-Small ONNX 权重。标签顺序为 metal、plastic、glass、biodegradable。模型仅包含这四类，训练图像与实际投放视角存在差异，遇到纸张、电池、手或多件物品时仍可能给出高分。课堂演示用预先筛选的单件样品，并用现场样品评估误开率。权重由脚本下载，遵循上游模型卡标注的 MIT 许可。[模型卡](https://huggingface.co/TheHelltaker/smart-waste-segregator) · [参考预处理](https://github.com/divyanshuklai/smart-waste-segregator/blob/main/rpi-mobilenet/inference.py)
+The project uses the MobileNetV3-Small ONNX weights published by Divyansh Shukla under the MIT license listed on the model card. The output order is metal, plastic, glass, and biodegradable. The four-class model can assign high scores to out-of-scope inputs such as paper, batteries, hands, or multiple items. Use pre-screened items for the classroom demo and measure incorrect opening rates under actual operating conditions. [Model card](https://huggingface.co/TheHelltaker/smart-waste-segregator) · [Reference preprocessing](https://github.com/divyanshuklai/smart-waste-segregator/blob/main/rpi-mobilenet/inference.py)
