@@ -1,0 +1,123 @@
+"""Browser demo with simulated lid events and optional photo inference."""
+import argparse
+import io
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .core import Decision, Prediction, load_config
+from .vision import Classifier
+
+PAGE = Path(__file__).with_name("dashboard.html")
+SAMPLES = {
+    "plastic": Prediction("plastic", 0.98, 0.94),
+    "metal": Prediction("metal", 0.97, 0.91),
+    "glass": Prediction("glass", 0.96, 0.90),
+    "other": Prediction("biodegradable", 0.99, 0.98),
+    "uncertain": Prediction("glass", 0.51, 0.05),
+}
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+
+def handler(config, model_path):
+    classifier = None
+    model_lock = threading.Lock()
+
+    class Dashboard(BaseHTTPRequestHandler):
+        def send_content(self, status, content_type, data):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def send_json(self, status, **data):
+            self.send_content(status, "application/json", json.dumps(data).encode())
+
+        def do_GET(self):
+            if self.path == "/":
+                self.send_content(200, "text/html; charset=utf-8", PAGE.read_bytes())
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            nonlocal classifier
+            if self.path.startswith("/demo/"):
+                sample = SAMPLES.get(self.path.removeprefix("/demo/"))
+                if sample is None:
+                    self.send_json(404, error="未知样本")
+                    return
+                decision = Decision(config)
+                for _ in range(config["stable_frames"]):
+                    lid = decision.observe(sample)
+                self.result(sample, lid)
+                return
+            if self.path != "/predict":
+                self.send_json(404, error="页面不存在")
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                size = 0
+            if not 0 < size <= MAX_IMAGE_BYTES:
+                self.send_json(400, error="请选择一张小于 8 MB 的照片")
+                return
+
+            try:
+                import numpy as np
+                from PIL import Image, ImageOps
+
+                self.connection.settimeout(10)
+                with Image.open(io.BytesIO(self.rfile.read(size))) as source:
+                    if source.width * source.height > 12_000_000:
+                        raise ValueError("Image too large")
+                    image = ImageOps.exif_transpose(source).convert("RGB")
+                bgr = np.array(image)[:, :, ::-1].copy()
+            except ImportError:
+                self.send_json(503, error="请先安装树莓派识别依赖")
+                return
+            except (OSError, ValueError, Image.DecompressionBombError):
+                self.send_json(400, error="无法读取照片，请选择 JPG 或 PNG")
+                return
+
+            try:
+                with model_lock:
+                    if classifier is None:
+                        classifier = Classifier(model_path)
+                    prediction = classifier.predict(bgr)
+            except Exception as error:
+                self.log_error("Photo inference failed: %s", error)
+                self.send_json(503, error="识别不可用，请检查依赖和模型文件")
+                return
+            self.result(prediction, None)
+
+        def result(self, prediction, lid):
+            self.send_json(
+                200, label=prediction.label, confidence=prediction.confidence,
+                margin=prediction.margin, lid=lid,
+            )
+
+    return Dashboard
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Smart recycling bin browser demo")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--config", default="config.json")
+    parser.add_argument("--model", default="models/waste_classifier.onnx")
+    args = parser.parse_args()
+    config = load_config(args.config)
+    with ThreadingHTTPServer((args.host, args.port), handler(config, args.model)) as server:
+        print(f"Open http://{args.host}:{args.port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
