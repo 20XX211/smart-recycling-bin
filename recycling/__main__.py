@@ -85,7 +85,7 @@ def main():
         if args.mode == "demo":
             run_demo(config)
             return 0
-        classifier = Classifier(args.model)
+        classifier = Classifier(args.model, config)
         if args.mode == "predict":
             from PIL import Image, ImageOps
 

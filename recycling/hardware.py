@@ -38,6 +38,15 @@ def camera(config):
             device.release()
 
 
+def snapshot(config):
+    """Let exposure settle and drain queued frames before taking one photo."""
+    with camera(config) as read_frame:
+        ready = time.monotonic() + 1.2
+        while time.monotonic() < ready:
+            read_frame()
+        return read_frame().copy()
+
+
 class ServoLids:
     def __init__(self, config, stack):
         from gpiozero import Servo

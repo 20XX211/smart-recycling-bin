@@ -8,15 +8,28 @@ Place one item on the tray. When the infrared beam detects it, the Raspberry Pi 
 
 From the project root, run `python3 -m recycling.web` and open `http://127.0.0.1:8080/`. The sorting simulation runs with the Python standard library. Photo classification requires the inference dependencies and model described below. Lid movements on this page are simulated.
 
-Choose a photo and click **Classify photo**. A single prediction for a supported material opens its simulated lid when it meets both score thresholds. The lid closes after `open_seconds` (four seconds by default). If the lids stay closed, the dashboard explains why. Live camera operation also requires consecutive matching frames before it can move a servo.
+### Take a photo on the Pi
+
+Run the following commands on the Raspberry Pi after installing the dependencies below. Stop any running `live` process first so it releases the camera. Set `camera` in `config.local.json` to `pi` for a CSI camera or `usb` for a webcam connected to the Pi. Set `usb_index` to the webcam's device number if needed.
+
+```sh
+cd ~/smart-recycling-bin
+git pull --ff-only
+source .venv/bin/activate
+python download_model.py
+cp -n config.json config.local.json
+python -m recycling.web --config config.local.json
+```
 
 If the web app is running on the Raspberry Pi, open a second terminal on Windows and forward the port over SSH. Replace the example username and hostname with the ones you use to log in.
 
 ```powershell
-ssh -N -L 8080:127.0.0.1:8080 tanxi@ssw3308.local
+ssh -N -L 8081:127.0.0.1:8080 tanxi@ssw3308.local
 ```
 
-Keep both terminals open and visit `http://127.0.0.1:8080/` in your Windows browser.
+Keep both terminals open and visit `http://127.0.0.1:8081/` in your Windows browser. Center a single item on a plain background. Click **Capture and classify** to take a picture with the Pi's camera. The server allows exposure to settle, captures one frame, releases the camera and returns a preview with the result. Snapshots stay in memory. Keep the web service on the default loopback address and use the SSH tunnel for remote access.
+
+You can also select an existing photo and click **Classify photo**. Either source opens the matching simulated lid when the prediction meets both score thresholds. The lid closes after `open_seconds` (four seconds by default). The separate `live --actuate` mode requires the tray sensor and consecutive matching frames to move a physical servo.
 
 ## Terminal demo
 
@@ -61,5 +74,7 @@ python -m recycling --config config.local.json live --actuate
 ```
 
 ## Model provenance
+
+The download script also verifies U²-NetP, a small foreground segmentation model. When the original confidence falls below the configured threshold, the classifier checks the subject crop and a mirrored view with a neutral background. Both views must agree and pass the existing thresholds. The dashboard reports the lower of their confidence scores. Tiny or clipped subjects skip this second pass. Installations with only the original classifier continue to use the full image. [U²-Net](https://github.com/xuebinqin/U-2-Net) · [ONNX weights from rembg](https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx)
 
 The project uses the MobileNetV3-Small ONNX weights published by Divyansh Shukla under the MIT license listed on the model card. The output order is metal, plastic, glass, and biodegradable. The four-class model can assign high scores to out-of-scope inputs such as paper, batteries, hands, or multiple items. Use pre-screened items for the classroom demo and measure incorrect opening rates under actual operating conditions. [Model card](https://huggingface.co/TheHelltaker/smart-waste-segregator) · [Reference preprocessing](https://github.com/divyanshuklai/smart-waste-segregator/blob/main/rpi-mobilenet/inference.py)

@@ -22,6 +22,13 @@ header p{margin:0 0 30px;flex-basis:100%}
 .languages button{border:0;background:transparent;padding:7px 12px}
 .languages button[aria-pressed=true]{color:white;background:#163e32}
 #filename{overflow-wrap:anywhere}
+.camera{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-top:20px}
+.camera div{flex:1 1 270px}
+.camera p{margin:0;color:#405f52}
+#capture{background:#163e32;color:white;border-color:#163e32;padding:14px 18px}
+#capture:hover:not(:disabled){background:#245a45}
+#preview{max-width:100%;max-height:260px;border-radius:12px;margin:auto;object-fit:contain}
+.controls>*{min-width:0}
 :lang(zh-CN) h1{letter-spacing:0}
 @media(max-width:760px){main{margin:4vh auto}.languages{order:-1;margin-left:auto}h1{flex-basis:100%}}
 </style></head>
@@ -32,13 +39,22 @@ header p{margin:0 0 30px;flex-basis:100%}
     <button lang="en" aria-pressed="true">English</button>
     <button lang="zh-CN" aria-pressed="false">中文</button>
   </div>
-  <p data-text>Choose a sample or classify a photo. A confident match opens the corresponding simulated lid.</p>
+  <p data-text>A confident match opens the corresponding simulated lid.</p>
 </header>
 <div class="bins" role="group" aria-label="Simulated lids">
   <div class="bin" data-lid="plastic"><span class="icon">♳</span><strong data-text>Plastic</strong><small>Closed</small></div>
   <div class="bin" data-lid="metal"><span class="icon">▤</span><strong data-text>Metal</strong><small>Closed</small></div>
   <div class="bin" data-lid="glass"><span class="icon">◇</span><strong data-text>Glass</strong><small>Closed</small></div>
 </div>
+<section class="panel camera">
+  <div>
+    <h2 data-text>Raspberry Pi camera</h2>
+    <p data-text>Center one item in the frame. Keep the whole item visible and your hands clear.</p>
+  </div>
+  <button id="capture" type="button" data-text>Capture and classify</button>
+  <img id="preview" alt="Captured photo" hidden>
+</section>
+<p id="result" role="status">Waiting for a sample</p>
 <div class="controls">
   <section class="panel">
     <h2 data-text>Sorting simulation</h2>
@@ -60,14 +76,21 @@ header p{margin:0 0 30px;flex-basis:100%}
     </form>
   </section>
 </div>
-<p id="result" role="status">Waiting for a sample</p>
 </main>
 <script>
 const chinese = {
   'Smart Recycling Bin': '智能回收箱',
   'Language': '语言',
   'Simulated lids': '模拟箱盖',
-  'Choose a sample or classify a photo. A confident match opens the corresponding simulated lid.': '选择样本或识别照片。识别结果达标后，对应的模拟箱盖会自动打开。',
+  'A confident match opens the corresponding simulated lid.': '识别结果达标后，对应的模拟箱盖会自动打开。',
+  'Raspberry Pi camera': '树莓派摄像头',
+  'Center one item in the frame. Keep the whole item visible and your hands clear.': '把一件物品完整放在画面中央，移开手后再拍照。',
+  'Capture and classify': '拍照并识别',
+  'Captured photo': '树莓派拍摄的照片',
+  'Taking a photo on the Pi…': '正在用树莓派摄像头拍照并识别…',
+  'Use the dashboard to take a photo.': '请从网页点击拍照。',
+  'Camera busy. Try again in a moment.': '摄像头正忙，请稍后重试。',
+  'Camera unavailable. Check the camera and run the web app on the Pi.': '摄像头不可用。请检查摄像头，并确认网页服务运行在树莓派上。',
   'Plastic': '塑料',
   'Metal': '金属',
   'Glass': '玻璃',
@@ -109,7 +132,8 @@ const rejectionMessages = {
   small_margin: 'Lids closed. The top two scores are too close'
 };
 const languageButtons = document.querySelectorAll('.languages button');
-const actionButtons = document.querySelectorAll('.controls button');
+const actionButtons = document.querySelectorAll('.controls button, #capture');
+const preview = document.querySelector('#preview');
 const photoInput = document.querySelector('#photo');
 const labels = Array.from(document.querySelectorAll('[data-text]'), node => [node, node.textContent]);
 const storageKey = 'recycling.language';
@@ -137,6 +161,7 @@ function renderState() {
 function setLanguage(language) {
   document.documentElement.lang = language === 'zh-CN' ? 'zh-CN' : 'en';
   document.title = translate('Smart Recycling Bin');
+  preview.alt = translate('Captured photo');
   document.querySelector('.languages').setAttribute('aria-label', translate('Language'));
   document.querySelector('.bins').setAttribute('aria-label', translate('Simulated lids'));
   for (const button of languageButtons) {
@@ -177,11 +202,23 @@ function closeLids() {
 
 async function run(path, photo) {
   closeLids();
+  preview.hidden = true;
+  preview.removeAttribute('src');
   actionButtons.forEach(button => button.disabled = true);
-  showResult(photo ? 'Classifying…' : 'Running simulation…');
+  const options = {method:'POST', body:photo};
+  if (path === '/capture') {
+    options.headers = {'X-Bin-Capture':'1'};
+    showResult('Taking a photo on the Pi…');
+  } else {
+    showResult(photo ? 'Classifying…' : 'Running simulation…');
+  }
   try {
-    const response = await fetch(path, {method:'POST', body:photo});
+    const response = await fetch(path, options);
     const data = await response.json();
+    if (data.photo) {
+      preview.src = 'data:image/jpeg;base64,' + data.photo;
+      preview.hidden = false;
+    }
     if (!response.ok) {
       showResult(data.error || 'Request failed');
     } else if (data.lid) {
@@ -205,6 +242,7 @@ async function run(path, photo) {
 for (const button of document.querySelectorAll('[data-sample]')) {
   button.addEventListener('click', () => run('/demo/' + button.dataset.sample));
 }
+document.querySelector('#capture').addEventListener('click', () => run('/capture'));
 document.querySelector('#choose-photo').addEventListener('click', () => photoInput.click());
 photoInput.addEventListener('change', renderState);
 document.querySelector('form').addEventListener('submit', event => {

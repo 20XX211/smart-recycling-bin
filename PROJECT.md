@@ -55,6 +55,17 @@ Disconnect the servo horns or mechanical linkages before checking travel and dir
 
 Five automated tests and the simulation ran on Windows. In a check using TrashNet photos numbered 1–5 for each of the three materials, 14 of 15 images passed the default thresholds with the correct class. One glass image was rejected at 0.822 confidence. This small static-image check leaves Raspberry Pi camera capture, frame consistency, wiring, and physical lid operation for the acceptance tests above. [TrashNet dataset](https://github.com/garythung/trashnet)
 
+### Foreground detection check
+
+The desktop comparison used all 1,393 glass, metal, and plastic images in the [resized TrashNet archive](https://github.com/garythung/trashnet/blob/master/data/dataset-resized.zip). Each image produced one routing decision with the default confidence and margin thresholds.
+
+| Method | Correct lid | Incorrect lid | Kept closed |
+| --- | ---: | ---: | ---: |
+| Full image | 1,298 | 11 | 84 |
+| Full image with foreground retry | 1,300 | 11 | 82 |
+
+These images informed the retry rules, so the counts describe a development check. Measure performance on separate items captured with the installed Pi camera, including filled and empty bottles, transparent containers, and unsupported materials.
+
 ## Team responsibilities and next iteration
 
 The vision team mounts the camera, prepares the background, collects local samples, and investigates misclassifications. The hardware team builds the compartments and mounts and calibrates the servos and sensor. The integration team handles deployment, measurements, and the classroom demo. If field errors are frequent, check lighting and framing, then collect images with the installed camera and train a model with an additional class for unsupported items. Split training, validation, and test data by physical item so nearby frames of the same item stay in one split.
