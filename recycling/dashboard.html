@@ -32,7 +32,7 @@ header p{margin:0 0 30px;flex-basis:100%}
     <button lang="en" aria-pressed="true">English</button>
     <button lang="zh-CN" aria-pressed="false">中文</button>
   </div>
-  <p data-text>Simulate a lid opening or classify a photo of one item.</p>
+  <p data-text>Choose a sample or classify a photo. A confident match opens the corresponding simulated lid.</p>
 </header>
 <div class="bins" role="group" aria-label="Simulated lids">
   <div class="bin" data-lid="plastic"><span class="icon">♳</span><strong data-text>Plastic</strong><small>Closed</small></div>
@@ -67,7 +67,7 @@ const chinese = {
   'Smart Recycling Bin': '智能回收箱',
   'Language': '语言',
   'Simulated lids': '模拟箱盖',
-  'Simulate a lid opening or classify a photo of one item.': '选择样本模拟开盖，或上传单件物品的照片进行识别。',
+  'Choose a sample or classify a photo. A confident match opens the corresponding simulated lid.': '选择样本或识别照片。识别结果达标后，对应的模拟箱盖会自动打开。',
   'Plastic': '塑料',
   'Metal': '金属',
   'Glass': '玻璃',
@@ -90,6 +90,9 @@ const chinese = {
   'Simulated lid opened': '模拟开盖',
   'Simulated lid closed': '模拟关盖',
   'Sample rejected': '拒绝投放',
+  'Lids closed. Unsupported material': '未开盖，暂不支持该材料',
+  'Lids closed. Low confidence': '未开盖，识别置信度不足',
+  'Lids closed. The top two scores are too close': '未开盖，前两类分数过于接近',
   'Choose a photo first.': '请先选择照片。',
   'Request failed': '请求失败，请重试。',
   'Unknown sample.': '未知样本。',
@@ -100,6 +103,11 @@ const chinese = {
   'Classification is unavailable. Check the dependencies and model file.': '暂时无法识别，请检查依赖和模型文件。'
 };
 const names = {plastic:'Plastic', metal:'Metal', glass:'Glass', biodegradable:'Organic waste'};
+const rejectionMessages = {
+  unsupported: 'Lids closed. Unsupported material',
+  low_confidence: 'Lids closed. Low confidence',
+  small_margin: 'Lids closed. The top two scores are too close'
+};
 const languageButtons = document.querySelectorAll('.languages button');
 const actionButtons = document.querySelectorAll('.controls button');
 const photoInput = document.querySelector('#photo');
@@ -176,8 +184,6 @@ async function run(path, photo) {
     const data = await response.json();
     if (!response.ok) {
       showResult(data.error || 'Request failed');
-    } else if (photo) {
-      showResult('Photo classification', data);
     } else if (data.lid) {
       const bin = document.querySelector('[data-lid="' + data.lid + '"]');
       bin.dataset.open = 'true';
@@ -185,9 +191,9 @@ async function run(path, photo) {
       closeTimer = setTimeout(() => {
         closeLids();
         showResult('Simulated lid closed', data);
-      }, 1800);
+      }, data.open_seconds * 1000);
     } else {
-      showResult('Sample rejected', data);
+      showResult(rejectionMessages[data.rejection] || 'Sample rejected', data);
     }
   } catch {
     showResult('Request failed');

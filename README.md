@@ -8,6 +8,8 @@ Place one item on the tray. When the infrared beam detects it, the Raspberry Pi 
 
 From the project root, run `python3 -m recycling.web` and open `http://127.0.0.1:8080/`. The sorting simulation runs with the Python standard library. Photo classification requires the inference dependencies and model described below. Lid movements on this page are simulated.
 
+Choose a photo and click **Classify photo**. A single prediction for a supported material opens its simulated lid when it meets both score thresholds. The lid closes after `open_seconds` (four seconds by default). If the lids stay closed, the dashboard explains why. Live camera operation also requires consecutive matching frames before it can move a servo.
+
 If the web app is running on the Raspberry Pi, open a second terminal on Windows and forward the port over SSH. Replace the example username and hostname with the ones you use to log in.
 
 ```powershell

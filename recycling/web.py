@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .core import Decision, Prediction, load_config
+from .core import Prediction, load_config, rejection_reason
 from .vision import Classifier
 
 PAGE = Path(__file__).with_name("dashboard.html")
@@ -50,10 +50,7 @@ def handler(config, model_path):
                 if sample is None:
                     self.send_json(404, error="Unknown sample.")
                     return
-                decision = Decision(config)
-                for _ in range(config["stable_frames"]):
-                    lid = decision.observe(sample)
-                self.result(sample, lid)
+                self.result(sample)
                 return
             if self.path != "/predict":
                 self.send_json(404, error="Page not found.")
@@ -92,12 +89,14 @@ def handler(config, model_path):
                 self.log_error("Photo inference failed: %s", error)
                 self.send_json(503, error="Classification is unavailable. Check the dependencies and model file.")
                 return
-            self.result(prediction, None)
+            self.result(prediction)
 
-        def result(self, prediction, lid):
+        def result(self, prediction):
+            reason = rejection_reason(config, prediction)
             self.send_json(
                 200, label=prediction.label, confidence=prediction.confidence,
-                margin=prediction.margin, lid=lid,
+                margin=prediction.margin, lid=prediction.label if reason is None else None,
+                rejection=reason, open_seconds=config["open_seconds"],
             )
 
     return Dashboard

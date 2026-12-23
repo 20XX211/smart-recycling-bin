@@ -45,6 +45,17 @@ class Prediction:
     margin: float
 
 
+def rejection_reason(config, prediction):
+    """Check one prediction before applying any live camera stability rules."""
+    if prediction.label not in ROUTABLE:
+        return "unsupported"
+    if not config["min_confidence"] <= prediction.confidence <= 1:
+        return "low_confidence"
+    if not config["min_margin"] <= prediction.margin <= 1:
+        return "small_margin"
+    return None
+
+
 class Decision:
     def __init__(self, config):
         self.config = config
@@ -52,12 +63,7 @@ class Decision:
         self.streak = 0
 
     def observe(self, result):
-        accepted = (
-            result.label in ROUTABLE
-            and self.config["min_confidence"] <= result.confidence <= 1
-            and self.config["min_margin"] <= result.margin <= 1
-        )
-        if not accepted:
+        if rejection_reason(self.config, result):
             self.previous = None
             self.streak = 0
             return None
