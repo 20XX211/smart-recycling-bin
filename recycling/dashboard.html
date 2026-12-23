@@ -25,9 +25,12 @@ header p{margin:0 0 30px;flex-basis:100%}
 .camera{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-top:20px}
 .camera div{flex:1 1 270px}
 .camera p{margin:0;color:#405f52}
-#capture{background:#163e32;color:white;border-color:#163e32;padding:14px 18px}
-#capture:hover:not(:disabled){background:#245a45}
-#preview{max-width:100%;max-height:260px;border-radius:12px;margin:auto;object-fit:contain}
+#monitor{background:#163e32;color:white;border-color:#163e32;padding:14px 18px;margin-top:14px}
+#monitor:hover{background:#245a45}
+#viewfinder{position:relative;max-width:430px;min-width:0}
+#viewfinder::after{content:'';position:absolute;inset:10%;outline:2px dashed white;box-shadow:0 0 0 1px #17372e}
+#preview{display:block;width:100%;border-radius:12px}
+#camera-state{font-weight:600;margin-top:10px}
 .controls>*{min-width:0}
 :lang(zh-CN) h1{letter-spacing:0}
 @media(max-width:760px){main{margin:4vh auto}.languages{order:-1;margin-left:auto}h1{flex-basis:100%}}
@@ -49,10 +52,11 @@ header p{margin:0 0 30px;flex-basis:100%}
 <section class="panel camera">
   <div>
     <h2 data-text>Raspberry Pi camera</h2>
-    <p data-text>Center one item in the frame. Keep the whole item visible and your hands clear.</p>
+    <p data-text>Start with an empty tray. When ready, place one item inside the frame and move your hands away.</p>
+    <button id="monitor" type="button" aria-pressed="false">Start automatic detection</button>
+    <p id="camera-state" role="status"></p>
   </div>
-  <button id="capture" type="button" data-text>Capture and classify</button>
-  <img id="preview" alt="Captured photo" hidden>
+  <div id="viewfinder" hidden><img id="preview" alt="Live camera view"></div>
 </section>
 <p id="result" role="status">Waiting for a sample</p>
 <div class="controls">
@@ -84,11 +88,22 @@ const chinese = {
   'Simulated lids': '模拟箱盖',
   'A confident match opens the corresponding simulated lid.': '识别结果达标后，对应的模拟箱盖会自动打开。',
   'Raspberry Pi camera': '树莓派摄像头',
-  'Center one item in the frame. Keep the whole item visible and your hands clear.': '把一件物品完整放在画面中央，移开手后再拍照。',
-  'Capture and classify': '拍照并识别',
-  'Captured photo': '树莓派拍摄的照片',
-  'Taking a photo on the Pi…': '正在用树莓派摄像头拍照并识别…',
-  'Use the dashboard to take a photo.': '请从网页点击拍照。',
+  'Start with an empty tray. When ready, place one item inside the frame and move your hands away.': '启动时请清空识别台。显示就绪后，将一件物品放入框内并移开手。',
+  'Start automatic detection': '开启自动识别',
+  'Stop detection': '停止识别',
+  'Live camera view': '摄像头实时画面',
+  'Connecting to camera…': '正在连接摄像头…',
+  'Calibrating. Keep the tray empty.': '正在校准，请保持台面空置。',
+  'Ready for an item': '已就绪，请放入物品',
+  'Item detected. Hold still.': '检测到物品，请保持静止。',
+  'Checking consecutive frames…': '正在连续识别…',
+  'Remove the item to scan again.': '请移走物品，再放入下一件。',
+  'Inconsistent readings. Remove the item and try again.': '识别结果不一致，请移开后重新放入。',
+  'Start detection from the dashboard.': '请从网页启动自动识别。',
+  'Computer mouse': '电脑鼠标',
+  'Plastic drinkware': '塑料水杯',
+  'Lids closed. Use electronics recycling': '未开盖，请送至电子废物回收点',
+  'Match score': '匹配分数',
   'Camera busy. Try again in a moment.': '摄像头正忙，请稍后重试。',
   'Camera unavailable. Check the camera and run the web app on the Pi.': '摄像头不可用。请检查摄像头，并确认网页服务运行在树莓派上。',
   'Plastic': '塑料',
@@ -125,14 +140,29 @@ const chinese = {
   'Could not read the photo. Choose a JPG or PNG file.': '无法读取照片，请选择 JPG 或 PNG 文件。',
   'Classification is unavailable. Check the dependencies and model file.': '暂时无法识别，请检查依赖和模型文件。'
 };
-const names = {plastic:'Plastic', metal:'Metal', glass:'Glass', biodegradable:'Organic waste'};
+const names = {plastic:'Plastic', metal:'Metal', glass:'Glass', biodegradable:'Organic waste',
+  mouse:'Computer mouse', plastic_drinkware:'Plastic drinkware'};
 const rejectionMessages = {
+  electronics: 'Lids closed. Use electronics recycling',
   unsupported: 'Lids closed. Unsupported material',
   low_confidence: 'Lids closed. Low confidence',
   small_margin: 'Lids closed. The top two scores are too close'
 };
 const languageButtons = document.querySelectorAll('.languages button');
-const actionButtons = document.querySelectorAll('.controls button, #capture');
+const actionButtons = document.querySelectorAll('.controls button');
+const monitorButton = document.querySelector('#monitor');
+const viewfinder = document.querySelector('#viewfinder');
+const states = {
+  connecting: 'Connecting to camera…',
+  calibrating: 'Calibrating. Keep the tray empty.',
+  ready: 'Ready for an item',
+  settling: 'Item detected. Hold still.',
+  recognizing: 'Checking consecutive frames…',
+  result: 'Remove the item to scan again.',
+  remove: 'Remove the item to scan again.'
+};
+let monitor = null;
+let cameraState = '';
 const preview = document.querySelector('#preview');
 const photoInput = document.querySelector('#photo');
 const labels = Array.from(document.querySelectorAll('[data-text]'), node => [node, node.textContent]);
@@ -152,8 +182,8 @@ function renderState() {
   }
   const parts = [translate(message)];
   if (prediction) {
-    parts.push(translate(names[prediction.label]));
-    parts.push(translate('Confidence') + ' ' + (prediction.confidence * 100).toFixed(1) + '%');
+    parts.push(translate(names[prediction.item || prediction.label]));
+    parts.push(translate(prediction.item ? 'Match score' : 'Confidence') + ' ' + (prediction.confidence * 100).toFixed(1) + '%');
   }
   document.querySelector('#result').textContent = parts.join(' · ');
 }
@@ -161,7 +191,8 @@ function renderState() {
 function setLanguage(language) {
   document.documentElement.lang = language === 'zh-CN' ? 'zh-CN' : 'en';
   document.title = translate('Smart Recycling Bin');
-  preview.alt = translate('Captured photo');
+  preview.alt = translate('Live camera view');
+  renderCamera();
   document.querySelector('.languages').setAttribute('aria-label', translate('Language'));
   document.querySelector('.bins').setAttribute('aria-label', translate('Simulated lids'));
   for (const button of languageButtons) {
@@ -200,49 +231,108 @@ function closeLids() {
   for (const bin of document.querySelectorAll('[data-lid]')) bin.dataset.open = 'false';
 }
 
+function displayPrediction(data) {
+  closeLids();
+  if (!data.lid) {
+    showResult(rejectionMessages[data.rejection] || 'Sample rejected', data);
+    return;
+  }
+  document.querySelector('[data-lid="' + data.lid + '"]').dataset.open = 'true';
+  showResult('Simulated lid opened', data);
+  closeTimer = setTimeout(() => {
+    closeLids();
+    showResult('Simulated lid closed', data);
+  }, data.open_seconds * 1000);
+}
+
 async function run(path, photo) {
   closeLids();
-  preview.hidden = true;
-  preview.removeAttribute('src');
+  monitorButton.disabled = true;
   actionButtons.forEach(button => button.disabled = true);
-  const options = {method:'POST', body:photo};
-  if (path === '/capture') {
-    options.headers = {'X-Bin-Capture':'1'};
-    showResult('Taking a photo on the Pi…');
-  } else {
-    showResult(photo ? 'Classifying…' : 'Running simulation…');
-  }
+  showResult(photo ? 'Classifying…' : 'Running simulation…');
   try {
-    const response = await fetch(path, options);
+    const response = await fetch(path, {method:'POST', body:photo});
     const data = await response.json();
-    if (data.photo) {
-      preview.src = 'data:image/jpeg;base64,' + data.photo;
-      preview.hidden = false;
-    }
-    if (!response.ok) {
-      showResult(data.error || 'Request failed');
-    } else if (data.lid) {
-      const bin = document.querySelector('[data-lid="' + data.lid + '"]');
-      bin.dataset.open = 'true';
-      showResult('Simulated lid opened', data);
-      closeTimer = setTimeout(() => {
-        closeLids();
-        showResult('Simulated lid closed', data);
-      }, data.open_seconds * 1000);
-    } else {
-      showResult(rejectionMessages[data.rejection] || 'Sample rejected', data);
-    }
+    if (response.ok) displayPrediction(data);
+    else showResult(data.error || 'Request failed');
   } catch {
     showResult('Request failed');
   } finally {
+    monitorButton.disabled = false;
     actionButtons.forEach(button => button.disabled = false);
+  }
+}
+
+function renderCamera() {
+  monitorButton.textContent = translate(monitor ? 'Stop detection' : 'Start automatic detection');
+  monitorButton.setAttribute('aria-pressed', String(Boolean(monitor)));
+  document.querySelector('#camera-state').textContent = translate(states[cameraState] || '');
+}
+
+function stopMonitor(message = 'Waiting for a sample') {
+  monitor?.abort();
+  monitor = null;
+  cameraState = '';
+  viewfinder.hidden = true;
+  preview.removeAttribute('src');
+  actionButtons.forEach(button => button.disabled = false);
+  closeLids();
+  renderCamera();
+  showResult(message);
+}
+
+async function startMonitor() {
+  const controller = new AbortController();
+  monitor = controller;
+  cameraState = 'connecting';
+  actionButtons.forEach(button => button.disabled = true);
+  closeLids();
+  showResult('Waiting for a sample');
+  renderCamera();
+  try {
+    const response = await fetch('/monitor', {
+      method:'POST', headers:{'X-Bin-Monitor':'1'}, signal:controller.signal
+    });
+    if (!response.ok) {
+      const data = await response.json();
+      if (monitor === controller) stopMonitor(data.error);
+      return;
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = '';
+    while (monitor === controller) {
+      const {value, done} = await reader.read();
+      if (monitor !== controller) return;
+      if (done) break;
+      const lines = (pending + value).split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.error) return stopMonitor(event.error);
+        preview.src = 'data:image/jpeg;base64,' + event.preview;
+        viewfinder.hidden = false;
+        if (cameraState !== event.state) {
+          cameraState = event.state;
+          renderCamera();
+        }
+        if (event.result) displayPrediction(event.result);
+        if (event.state === 'unstable') {
+          closeLids();
+          showResult('Inconsistent readings. Remove the item and try again.');
+        }
+      }
+    }
+    if (monitor === controller) stopMonitor('Request failed');
+  } catch {
+    if (monitor === controller) stopMonitor('Request failed');
   }
 }
 
 for (const button of document.querySelectorAll('[data-sample]')) {
   button.addEventListener('click', () => run('/demo/' + button.dataset.sample));
 }
-document.querySelector('#capture').addEventListener('click', () => run('/capture'));
+monitorButton.addEventListener('click', () => monitor ? stopMonitor() : startMonitor());
+window.addEventListener('pagehide', () => { if (monitor) stopMonitor(); });
 document.querySelector('#choose-photo').addEventListener('click', () => photoInput.click());
 photoInput.addEventListener('change', renderState);
 document.querySelector('form').addEventListener('submit', event => {

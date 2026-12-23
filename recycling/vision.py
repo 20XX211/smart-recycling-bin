@@ -23,6 +23,18 @@ class Classifier:
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
         self.config = config
+        self.objects = None
+        object_model = Path(model).with_name("clip-b16.onnx")
+        if config is not None and object_model.is_file():
+            self.objects = ort.InferenceSession(
+                str(object_model), sess_options=options, providers=["CPUExecutionProvider"]
+            )
+            with np.load(Path(__file__).with_name("drinkware_prompts.npz")) as prompts:
+                self.vectors = prompts["vectors"]
+                self.groups = prompts["groups"].tolist()
+                self.offsets = prompts["offsets"]
+            self.clip_mean = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
+            self.clip_std = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
         self.segmenter = None
         foreground_model = Path(model).with_name("u2netp.onnx")
         if config is not None and foreground_model.is_file():
@@ -33,6 +45,43 @@ class Classifier:
         self._classify(np.zeros((224, 224, 3), dtype=np.uint8))
 
     def predict(self, bgr):
+        if self.objects is not None:
+            item = self._identify_object(bgr)
+            if item is not None and item.label == "mouse":
+                return item
+            material = self._material(bgr)
+            if item is not None and (material.label == item.label or rejection_reason(self.config, material)):
+                return item
+            return material
+        return self._material(bgr)
+
+    def _identify_object(self, bgr):
+        from PIL import Image
+
+        np = self.np
+        rgb = Image.fromarray(self.cv2.cvtColor(bgr, self.cv2.COLOR_BGR2RGB))
+        pixels = np.asarray(rgb.resize((224, 224), Image.Resampling.BICUBIC), dtype=np.float32)
+        normalized = (pixels / 255 - self.clip_mean) / self.clip_std
+        tensor = np.ascontiguousarray(normalized.transpose(2, 0, 1)[None])
+        vector = self.objects.run(["image_embeds"], {"pixel_values": tensor})[0][0]
+        similarities = self.vectors @ (vector / max(float(np.linalg.norm(vector)), 1e-8))
+        # Compare the best prompt in each group so extra synonyms do not add votes.
+        scores = np.maximum.reduceat(similarities, self.offsets)
+        weights = np.exp(100 * (scores - scores.max()))
+        probabilities = weights / weights.sum()
+        second, first = np.argsort(probabilities)[-2:]
+        group = self.groups[first]
+        confidence = float(probabilities[first])
+        margin = float(probabilities[first] - probabilities[second])
+        if confidence < self.config["min_confidence"] or margin < self.config["min_margin"]:
+            return None
+        if group == "mouse":
+            return Prediction("mouse", confidence, margin, group)
+        if group == "plastic_drinkware":
+            return Prediction("plastic", confidence, margin, group)
+        return None
+
+    def _material(self, bgr):
         original = self._classify(bgr)
         if self.segmenter is None or original.confidence >= self.config["min_confidence"]:
             return original

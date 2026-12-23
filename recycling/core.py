@@ -43,10 +43,13 @@ class Prediction:
     label: str
     confidence: float
     margin: float
+    item: str | None = None
 
 
 def rejection_reason(config, prediction):
     """Check one prediction before applying any live camera stability rules."""
+    if prediction.label == "mouse":
+        return "electronics"
     if prediction.label not in ROUTABLE:
         return "unsupported"
     if not config["min_confidence"] <= prediction.confidence <= 1:

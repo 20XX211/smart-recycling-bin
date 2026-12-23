@@ -6,6 +6,8 @@ Build a three-compartment prototype for a classroom demonstration. The user plac
 
 ## How it works
 
+The dashboard and the `live --camera-trigger` command monitor the central 80% of the frame. Start with an empty tray and allow 1.5 seconds of stable video for calibration. When an object enters, the system allows at least 0.6 seconds for motion to settle and the lens to adjust. Continuous autofocus depends on camera support. The first stable decision ends the cycle until the tray clears. The sensor-based mode below remains available for installations with an infrared beam.
+
 ```mermaid
 flowchart LR
     A[Beam detects an item on the tray] --> B[Camera captures a frame]

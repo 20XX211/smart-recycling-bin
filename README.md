@@ -1,6 +1,6 @@
 # Smart Recycling Bin
 
-Place one item on the tray. When the infrared beam detects it, the Raspberry Pi captures an image and classifies it locally. A confident, stable prediction for plastic, metal, or glass opens the matching lid. The user deposits the item, and the lid closes automatically. Uncertain, unstable, or biodegradable predictions leave the lids closed.
+The Raspberry Pi detects an item entering a stationary camera view and classifies it locally. A confident, stable prediction for plastic, metal, or glass opens the matching lid. The user deposits the item, and the lid closes automatically. The camera trigger works without an infrared sensor.
 
 [Project overview, wiring, and acceptance tests](PROJECT.md)
 
@@ -8,7 +8,7 @@ Place one item on the tray. When the infrared beam detects it, the Raspberry Pi 
 
 From the project root, run `python3 -m recycling.web` and open `http://127.0.0.1:8080/`. The sorting simulation runs with the Python standard library. Photo classification requires the inference dependencies and model described below. Lid movements on this page are simulated.
 
-### Take a photo on the Pi
+### Automatic camera detection
 
 Run the following commands on the Raspberry Pi after installing the dependencies below. Stop any running `live` process first so it releases the camera. Set `camera` in `config.local.json` to `pi` for a CSI camera or `usb` for a webcam connected to the Pi. Set `usb_index` to the webcam's device number if needed.
 
@@ -27,9 +27,14 @@ If the web app is running on the Raspberry Pi, open a second terminal on Windows
 ssh -N -L 8081:127.0.0.1:8080 tanxi@ssw3308.local
 ```
 
-Keep both terminals open and visit `http://127.0.0.1:8081/` in your Windows browser. Center a single item on a plain background. Click **Capture and classify** to take a picture with the Pi's camera. The server allows exposure to settle, captures one frame, releases the camera and returns a preview with the result. Snapshots stay in memory. Keep the web service on the default loopback address and use the SSH tunnel for remote access.
+Keep both terminals open and visit `http://127.0.0.1:8081/` in your Windows browser. Keep the web service on the default loopback address and use the SSH tunnel for remote access.
 
-You can also select an existing photo and click **Classify photo**. Either source opens the matching simulated lid when the prediction meets both score thresholds. The lid closes after `open_seconds` (four seconds by default). The separate `live --actuate` mode requires the tray sensor and consecutive matching frames to move a physical servo.
+1. Fix the camera above an empty, evenly lit tray. Click **Start automatic detection** once. Wait for **Ready for an item**.
+2. Place one object inside the dashed guide and move your hands away. The camera requests continuous autofocus on supported devices. Fixed-focus cameras need a suitable mounting distance.
+3. The system waits for motion to settle, then checks three consecutive frames by default. A supported prediction must meet both score thresholds in every frame to open a simulated lid. The lid closes after `open_seconds` (four seconds by default). A recognized computer mouse gets an electronics recycling message and keeps the lids closed.
+4. Remove the item. After the tray stays clear for half a second, place the next item. Use **Stop detection** to release the camera. Restart detection with an empty tray if you move the camera or change the lighting.
+
+Frames stay in memory. The website simulates lid motion. To use the same camera trigger from a terminal, stop the browser stream and run `python -m recycling --config config.local.json live --camera-trigger`. After calibrating the servos, add `--actuate` for physical operation. Running `live` without `--camera-trigger` uses the infrared sensor.
 
 ## Terminal demo
 
@@ -74,6 +79,8 @@ python -m recycling --config config.local.json live --actuate
 ```
 
 ## Model provenance
+
+The download script installs a quantized [CLIP ViT-B/16 image encoder](https://huggingface.co/Xenova/clip-vit-base-patch16) for computer mice and plastic drinkware. The bundled `drinkware_prompts.npz` contains the prompt text, group offsets and normalized text vectors computed with the matching quantized text encoder. The classifier compares the highest cosine similarity in each group and applies a softmax at scale 100. The displayed match score is relative to these prompt groups. It does not measure the probability that a material is recyclable. A confident mouse match blocks routing. A plastic drinkware match can resolve an uncertain material prediction but cannot override a confident glass or metal decision. Rerun `python download_model.py` after upgrading an older installation.
 
 The download script also verifies U²-NetP, a small foreground segmentation model. When the original confidence falls below the configured threshold, the classifier checks the subject crop and a mirrored view with a neutral background. Both views must agree and pass the existing thresholds. The dashboard reports the lower of their confidence scores. Tiny or clipped subjects skip this second pass. Installations with only the original classifier continue to use the full image. [U²-Net](https://github.com/xuebinqin/U-2-Net) · [ONNX weights from rembg](https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx)
 

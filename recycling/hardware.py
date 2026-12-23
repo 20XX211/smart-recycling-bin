@@ -15,6 +15,10 @@ def camera(config):
                 main={"format": "RGB888", "size": (640, 480)}, queue=False
             )
             device.configure(mode)
+            if "AfMode" in device.camera_controls:
+                from libcamera import controls
+
+                device.set_controls({"AfMode": controls.AfModeEnum.Continuous})
             device.start()
             yield device.capture_array
         finally:
@@ -26,6 +30,8 @@ def camera(config):
         try:
             if not device.isOpened():
                 raise RuntimeError("Cannot open USB camera")
+            device.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+            device.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
             def read():
                 ok, frame = device.read()
@@ -36,15 +42,6 @@ def camera(config):
             yield read
         finally:
             device.release()
-
-
-def snapshot(config):
-    """Let exposure settle and drain queued frames before taking one photo."""
-    with camera(config) as read_frame:
-        ready = time.monotonic() + 1.2
-        while time.monotonic() < ready:
-            read_frame()
-        return read_frame().copy()
 
 
 class ServoLids:

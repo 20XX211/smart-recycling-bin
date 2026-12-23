@@ -5,8 +5,9 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from .core import Decision, Prediction, await_clear, classify_item, load_config
+from .core import Decision, Prediction, await_clear, classify_item, load_config, rejection_reason
 from .hardware import ServoLids, SimulatedLids, camera
+from .monitor import TrayMonitor
 from .vision import Classifier
 
 
@@ -28,12 +29,31 @@ def run_demo(config):
             lids.cycle(destination)
 
 
-def run_live(config, classifier, actuate):
-    from gpiozero import DigitalInputDevice
+def watch_tray(config, classifier, read_frame, lids):
+    tray = TrayMonitor(config)
+    last_state = None
+    while True:
+        state, result = tray.update(read_frame(), classifier.predict)
+        if state != last_state:
+            logging.info("Tray: %s", state)
+            last_state = state
+        if result:
+            logging.info("Detected %s (%.1f%%)", result.item or result.label, 100 * result.confidence)
+            if not rejection_reason(config, result):
+                lids.cycle(result.label)
 
+
+def run_live(config, classifier, actuate, camera_trigger=False):
     with ExitStack() as stack:
         read_frame = stack.enter_context(camera(config))
         read_frame()
+        if camera_trigger:
+            lids = ServoLids(config, stack) if actuate else SimulatedLids()
+            watch_tray(config, classifier, read_frame, lids)
+            return
+
+        from gpiozero import DigitalInputDevice
+
         sensor = stack.enter_context(
             DigitalInputDevice(config["presence_pin"], pull_up=True, bounce_time=0.05)
         )
@@ -75,6 +95,7 @@ def main():
     predict = modes.add_parser("predict")
     predict.add_argument("image", type=Path)
     live = modes.add_parser("live")
+    live.add_argument("--camera-trigger", action="store_true", help="Detect items against an empty tray using the camera")
     live.add_argument("--actuate", action="store_true", help="Enable physical GPIO lid motion")
     args = parser.parse_args()
 
@@ -95,7 +116,7 @@ def main():
             result = classifier.predict(bgr)
             print(f"{result.label} confidence={result.confidence:.3f} margin={result.margin:.3f}")
         else:
-            run_live(config, classifier, args.actuate)
+            run_live(config, classifier, args.actuate, args.camera_trigger)
     except KeyboardInterrupt:
         logging.info("Stopped")
     except (OSError, ImportError, ValueError, KeyError, TypeError, RuntimeError) as error:

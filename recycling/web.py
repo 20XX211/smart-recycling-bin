@@ -4,11 +4,13 @@ import base64
 import io
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .core import Prediction, load_config, rejection_reason
-from .hardware import snapshot
+from .hardware import camera
+from .monitor import TrayMonitor
 from .vision import Classifier
 
 PAGE = Path(__file__).with_name("dashboard.html")
@@ -26,6 +28,21 @@ def handler(config, model_path):
     classifier = None
     model_lock = threading.Lock()
     camera_lock = threading.Lock()
+
+    def predict(frame):
+        nonlocal classifier
+        with model_lock:
+            if classifier is None:
+                classifier = Classifier(model_path, config)
+            return classifier.predict(frame)
+
+    def result(prediction):
+        reason = rejection_reason(config, prediction)
+        return dict(
+            label=prediction.label, item=prediction.item, confidence=prediction.confidence,
+            margin=prediction.margin, lid=prediction.label if reason is None else None,
+            rejection=reason, open_seconds=config["open_seconds"],
+        )
 
     class Dashboard(BaseHTTPRequestHandler):
         def send_content(self, status, content_type, data):
@@ -47,15 +64,15 @@ def handler(config, model_path):
                 self.send_error(404)
 
         def do_POST(self):
-            if self.path == "/capture":
-                self.capture()
+            if self.path == "/monitor":
+                self.monitor()
                 return
             if self.path.startswith("/demo/"):
                 sample = SAMPLES.get(self.path.removeprefix("/demo/"))
                 if sample is None:
                     self.send_json(404, error="Unknown sample.")
                     return
-                self.result(sample)
+                self.send_json(200, **result(sample))
                 return
             if self.path != "/predict":
                 self.send_json(404, error="Page not found.")
@@ -85,56 +102,64 @@ def handler(config, model_path):
                 self.send_json(400, error="Could not read the photo. Choose a JPG or PNG file.")
                 return
 
-            self.classify(bgr)
+            try:
+                prediction = predict(bgr)
+            except Exception as error:
+                self.log_error("Photo inference failed: %s", error)
+                self.send_json(503, error="Classification is unavailable. Check the dependencies and model file.")
+                return
+            self.send_json(200, **result(prediction))
 
-        def capture(self):
-            # Only the dashboard can request a capture from a browser origin.
-            if self.headers.get("X-Bin-Capture") != "1":
-                self.send_json(403, error="Use the dashboard to take a photo.")
+        def monitor(self):
+            if self.headers.get("X-Bin-Monitor") != "1":
+                self.send_json(403, error="Start detection from the dashboard.")
                 return
             if not camera_lock.acquire(blocking=False):
                 self.send_json(409, error="Camera busy. Try again in a moment.")
                 return
             try:
-                frame = snapshot(config)
-            except Exception as error:
-                self.log_error("Camera capture failed: %s", error)
-                self.send_json(503, error="Camera unavailable. Check the camera and run the web app on the Pi.")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.connection.settimeout(8)
+                self.stream_camera()
+            except (BrokenPipeError, ConnectionError, TimeoutError):
                 return
+            except Exception as error:
+                self.log_error("Camera stream failed: %s", error)
+                self.write_event(error="Camera unavailable. Check the camera and run the web app on the Pi.")
             finally:
                 camera_lock.release()
-            self.classify(frame, preview=True)
 
-        def classify(self, bgr, preview=False):
-            nonlocal classifier
-            photo = None
-            try:
-                with model_lock:
-                    if classifier is None:
-                        classifier = Classifier(model_path, config)
-                    prediction = classifier.predict(bgr)
-                if preview:
-                    cv2 = classifier.cv2
-                    height, width = bgr.shape[:2]
-                    if max(height, width) > 800:
-                        scale = 800 / max(height, width)
-                        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                    ok, jpeg = cv2.imencode(".jpg", bgr)
-                    if ok:
-                        photo = base64.b64encode(jpeg).decode("ascii")
-            except Exception as error:
-                self.log_error("Photo inference failed: %s", error)
-                self.send_json(503, error="Classification is unavailable. Check the dependencies and model file.")
-                return
-            self.result(prediction, photo)
+        def write_event(self, **data):
+            self.wfile.write((json.dumps(data) + "\n").encode())
 
-        def result(self, prediction, photo=None):
-            reason = rejection_reason(config, prediction)
-            self.send_json(
-                200, label=prediction.label, confidence=prediction.confidence,
-                margin=prediction.margin, lid=prediction.label if reason is None else None,
-                rejection=reason, open_seconds=config["open_seconds"], photo=photo,
-            )
+        def stream_camera(self):
+            import cv2
+
+            tray = TrayMonitor(config)
+            with camera(config) as read:
+                while True:
+                    frame = read()
+                    try:
+                        state, prediction = tray.update(frame, predict)
+                    except Exception as error:
+                        self.log_error("Recognition failed: %s", error)
+                        self.write_event(error="Classification is unavailable. Check the dependencies and model file.")
+                        return
+                    height, width = frame.shape[:2]
+                    if width > 480:
+                        frame = cv2.resize(frame, (480, round(height * 480 / width)))
+                    ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+                    if not ok:
+                        raise RuntimeError("Cannot encode camera preview")
+                    self.write_event(
+                        state=state, preview=base64.b64encode(jpeg).decode("ascii"),
+                        result=result(prediction) if prediction else None,
+                    )
+                    time.sleep(0.09)
 
     return Dashboard
 
