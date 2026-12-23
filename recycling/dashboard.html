@@ -16,81 +16,195 @@ button{padding:10px 13px;border:1px solid #9aaea2;background:#f1f7ef;color:inher
 button:hover:not(:disabled){background:#d9eddb}button:disabled{opacity:.54;cursor:wait}
 input{max-width:100%;margin-bottom:12px}#result{background:#163e32;color:#fff;border-radius:14px;padding:16px;min-height:58px}
 @media(max-width:620px){.controls{grid-template-columns:1fr}.bin{padding:14px 6px}}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;justify-content:space-between}
+header p{margin:0 0 30px;flex-basis:100%}
+.languages{display:flex;gap:3px;border:1px solid #9aaea2;border-radius:12px;padding:3px}
+.languages button{border:0;background:transparent;padding:7px 12px}
+.languages button[aria-pressed=true]{color:white;background:#163e32}
+#filename{overflow-wrap:anywhere}
+:lang(zh-CN) h1{letter-spacing:0}
+@media(max-width:760px){main{margin:4vh auto}.languages{order:-1;margin-left:auto}h1{flex-basis:100%}}
 </style></head>
 <body><main>
-<header><h1>Smart Recycling Bin</h1><p>Simulate a lid opening or classify a photo of one item.</p></header>
-<div class="bins" aria-label="Simulated lids">
-<div class="bin" data-lid="plastic"><span class="icon">♳</span><strong>Plastic</strong><small>Closed</small></div>
-<div class="bin" data-lid="metal"><span class="icon">▤</span><strong>Metal</strong><small>Closed</small></div>
-<div class="bin" data-lid="glass"><span class="icon">◇</span><strong>Glass</strong><small>Closed</small></div>
+<header>
+  <h1 data-text>Smart Recycling Bin</h1>
+  <div class="languages" role="group" aria-label="Language">
+    <button lang="en" aria-pressed="true">English</button>
+    <button lang="zh-CN" aria-pressed="false">中文</button>
+  </div>
+  <p data-text>Simulate a lid opening or classify a photo of one item.</p>
+</header>
+<div class="bins" role="group" aria-label="Simulated lids">
+  <div class="bin" data-lid="plastic"><span class="icon">♳</span><strong data-text>Plastic</strong><small>Closed</small></div>
+  <div class="bin" data-lid="metal"><span class="icon">▤</span><strong data-text>Metal</strong><small>Closed</small></div>
+  <div class="bin" data-lid="glass"><span class="icon">◇</span><strong data-text>Glass</strong><small>Closed</small></div>
 </div>
 <div class="controls">
-<section class="panel"><h2>Sorting simulation</h2><div class="actions">
-<button data-sample="plastic">Plastic bottle</button><button data-sample="metal">Metal can</button>
-<button data-sample="glass">Glass bottle</button><button data-sample="other">Organic waste</button>
-<button data-sample="uncertain">Unclear sample</button>
-</div></section>
-<section class="panel"><h2><label for="photo">Photo classification</label></h2><form>
-<input id="photo" type="file" accept="image/jpeg,image/png" hidden>
-<button id="choose-photo" type="button">Choose photo</button>
-<p id="filename" aria-live="polite">No photo selected</p>
-<button type="submit">Classify photo</button>
-</form></section></div>
+  <section class="panel">
+    <h2 data-text>Sorting simulation</h2>
+    <div class="actions">
+      <button data-sample="plastic" data-text>Plastic bottle</button>
+      <button data-sample="metal" data-text>Metal can</button>
+      <button data-sample="glass" data-text>Glass bottle</button>
+      <button data-sample="other" data-text>Organic waste</button>
+      <button data-sample="uncertain" data-text>Unclear sample</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2><label for="photo" data-text>Photo classification</label></h2>
+    <form>
+      <input id="photo" type="file" accept="image/jpeg,image/png" hidden>
+      <button id="choose-photo" type="button" data-text>Choose photo</button>
+      <p id="filename" aria-live="polite">No photo selected</p>
+      <button type="submit" data-text>Classify photo</button>
+    </form>
+  </section>
+</div>
 <p id="result" role="status">Waiting for a sample</p>
 </main>
 <script>
+const chinese = {
+  'Smart Recycling Bin': '智能回收箱',
+  'Language': '语言',
+  'Simulated lids': '模拟箱盖',
+  'Simulate a lid opening or classify a photo of one item.': '选择样本模拟开盖，或上传单件物品的照片进行识别。',
+  'Plastic': '塑料',
+  'Metal': '金属',
+  'Glass': '玻璃',
+  'Open': '已打开',
+  'Closed': '已关闭',
+  'Sorting simulation': '模拟投放',
+  'Plastic bottle': '塑料瓶',
+  'Metal can': '金属罐',
+  'Glass bottle': '玻璃瓶',
+  'Organic waste': '有机物',
+  'Unclear sample': '模糊样本',
+  'Photo classification': '照片识别',
+  'Choose photo': '选择照片',
+  'No photo selected': '尚未选择照片',
+  'Classify photo': '识别照片',
+  'Waiting for a sample': '等待投放',
+  'Classifying…': '正在识别…',
+  'Running simulation…': '正在模拟投放…',
+  'Confidence': '置信度',
+  'Simulated lid opened': '模拟开盖',
+  'Simulated lid closed': '模拟关盖',
+  'Sample rejected': '拒绝投放',
+  'Choose a photo first.': '请先选择照片。',
+  'Request failed': '请求失败，请重试。',
+  'Unknown sample.': '未知样本。',
+  'Page not found.': '找不到页面。',
+  'Choose a photo no larger than 8 MB.': '请选择不超过 8 MB 的照片。',
+  'Install the image classification dependencies first.': '请先安装图像识别依赖。',
+  'Could not read the photo. Choose a JPG or PNG file.': '无法读取照片，请选择 JPG 或 PNG 文件。',
+  'Classification is unavailable. Check the dependencies and model file.': '暂时无法识别，请检查依赖和模型文件。'
+};
 const names = {plastic:'Plastic', metal:'Metal', glass:'Glass', biodegradable:'Organic waste'};
-const result = document.querySelector('#result');
-const buttons = [...document.querySelectorAll('button')];
+const languageButtons = document.querySelectorAll('.languages button');
+const actionButtons = document.querySelectorAll('.controls button');
+const photoInput = document.querySelector('#photo');
+const labels = Array.from(document.querySelectorAll('[data-text]'), node => [node, node.textContent]);
+const storageKey = 'recycling.language';
+let message = 'Waiting for a sample';
+let prediction = null;
 let closeTimer;
+
+function translate(text) {
+  return document.documentElement.lang === 'zh-CN' ? chinese[text] ?? text : text;
+}
+
+function renderState() {
+  document.querySelector('#filename').textContent = photoInput.files[0]?.name || translate('No photo selected');
+  for (const bin of document.querySelectorAll('[data-lid]')) {
+    bin.querySelector('small').textContent = translate(bin.dataset.open === 'true' ? 'Open' : 'Closed');
+  }
+  const parts = [translate(message)];
+  if (prediction) {
+    parts.push(translate(names[prediction.label]));
+    parts.push(translate('Confidence') + ' ' + (prediction.confidence * 100).toFixed(1) + '%');
+  }
+  document.querySelector('#result').textContent = parts.join(' · ');
+}
+
+function setLanguage(language) {
+  document.documentElement.lang = language === 'zh-CN' ? 'zh-CN' : 'en';
+  document.title = translate('Smart Recycling Bin');
+  document.querySelector('.languages').setAttribute('aria-label', translate('Language'));
+  document.querySelector('.bins').setAttribute('aria-label', translate('Simulated lids'));
+  for (const button of languageButtons) {
+    button.setAttribute('aria-pressed', String(button.lang === document.documentElement.lang));
+  }
+  for (const [node, original] of labels) node.textContent = translate(original);
+  renderState();
+}
+
+for (const button of languageButtons) {
+  button.addEventListener('click', () => {
+    setLanguage(button.lang);
+    try {
+      localStorage.setItem(storageKey, button.lang);
+    } catch {
+      // The page can still switch languages when browser storage is disabled.
+    }
+  });
+}
+let initialLanguage = 'en';
+try {
+  initialLanguage = localStorage.getItem(storageKey) || 'en';
+} catch {
+  // Use the default language when browser storage is disabled.
+}
+setLanguage(initialLanguage);
+
+function showResult(text, data = null) {
+  message = text;
+  prediction = data;
+  renderState();
+}
+
 function closeLids() {
   clearTimeout(closeTimer);
-  for (const bin of document.querySelectorAll('[data-lid]')) {
-    bin.dataset.open = 'false';
-    bin.querySelector('small').textContent = 'Closed';
-  }
+  for (const bin of document.querySelectorAll('[data-lid]')) bin.dataset.open = 'false';
 }
+
 async function run(path, photo) {
   closeLids();
-  buttons.forEach(button => button.disabled = true);
-  result.textContent = photo ? 'Classifying…' : 'Running simulation…';
+  actionButtons.forEach(button => button.disabled = true);
+  showResult(photo ? 'Classifying…' : 'Running simulation…');
   try {
     const response = await fetch(path, {method:'POST', body:photo});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Request failed');
-    const description = names[data.label] + ' · Confidence ' + (data.confidence * 100).toFixed(1) + '%';
-    if (photo) {
-      result.textContent = 'Photo classification · ' + description;
+    if (!response.ok) {
+      showResult(data.error || 'Request failed');
+    } else if (photo) {
+      showResult('Photo classification', data);
     } else if (data.lid) {
       const bin = document.querySelector('[data-lid="' + data.lid + '"]');
       bin.dataset.open = 'true';
-      bin.querySelector('small').textContent = 'Open';
-      result.textContent = 'Simulated lid opened · ' + description;
+      showResult('Simulated lid opened', data);
       closeTimer = setTimeout(() => {
         closeLids();
-        result.textContent = 'Simulated lid closed · ' + description;
+        showResult('Simulated lid closed', data);
       }, 1800);
     } else {
-      result.textContent = 'Sample rejected · ' + description;
+      showResult('Sample rejected', data);
     }
-  } catch (error) {
-    result.textContent = error.message || 'Request failed';
+  } catch {
+    showResult('Request failed');
   } finally {
-    buttons.forEach(button => button.disabled = false);
+    actionButtons.forEach(button => button.disabled = false);
   }
 }
+
 for (const button of document.querySelectorAll('[data-sample]')) {
   button.addEventListener('click', () => run('/demo/' + button.dataset.sample));
 }
-const photoInput = document.querySelector('#photo');
 document.querySelector('#choose-photo').addEventListener('click', () => photoInput.click());
-photoInput.addEventListener('change', () => {
-  document.querySelector('#filename').textContent = photoInput.files[0]?.name || 'No photo selected';
-});
+photoInput.addEventListener('change', renderState);
 document.querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
   const photo = photoInput.files[0];
   if (photo) run('/predict', photo);
-  else result.textContent = 'Choose a photo first.';
+  else showResult('Choose a photo first.');
 });
 </script></body></html>
